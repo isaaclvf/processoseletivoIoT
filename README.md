@@ -245,7 +245,7 @@ Preencha todas as seções abaixo de forma **clara, objetiva e técnica**.
 
 ### 👤 Identificação do Candidato
 
-- **Nome completo:** Isaac LVF
+- **Nome completo:** Isaac Farias
 - **GitHub:** [@isaaclvf](https://github.com/isaaclvf)
 
 ---
