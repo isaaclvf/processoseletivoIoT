@@ -2,10 +2,15 @@
 Sistema de Alarme Residencial Simples - ESP32 / MicroPython
 
 Maquina de estados nao-bloqueante:
-    DISARMED <-> ARMED (toggle pelo botao)
 
-Os estados ARMING (delay de saida) e TRIGGERED (alarme disparado por PIR)
-sao adicionados no proximo commit.
+    DISARMED  --(botao)-->  ARMING  --(timeout 5s)-->  ARMED
+        ^                     |                          |
+        |                     | botao                    | PIR
+        |                     v                          v
+        +---------------- DISARMED <--(botao)-- TRIGGERED
+
+Saidas: LED indica estado (apagado / pisca lento / aceso / pisca rapido)
+e buzzer toca apenas em TRIGGERED.
 """
 
 from machine import Pin
@@ -24,9 +29,9 @@ PIN_LED = 27
 
 # Tempos (ms). Centralizados para facilitar tuning.
 DEBOUNCE_MS = 50           # filtro de bouncing do botao
-ARMING_DELAY_MS = 5000     # tempo de saida apos armar (proximo commit)
-LED_BLINK_SLOW_MS = 500    # piscada lenta (ARMING - proximo commit)
-LED_BLINK_FAST_MS = 120    # piscada rapida (TRIGGERED - proximo commit)
+ARMING_DELAY_MS = 5000     # tempo de saida apos armar
+LED_BLINK_SLOW_MS = 500    # piscada lenta (estado ARMING)
+LED_BLINK_FAST_MS = 120    # piscada rapida (estado TRIGGERED)
 LOOP_PERIOD_MS = 10        # passo do loop principal
 
 
@@ -79,8 +84,10 @@ def read_button_edge(now):
 #   blink_ms = N     -> LED alterna a cada N ms (ignora "led")
 
 OUTPUT_TABLE = {
-    "DISARMED": {"blink_ms": None, "led": 0, "buzzer": 0},
-    "ARMED":    {"blink_ms": None, "led": 1, "buzzer": 0},
+    "DISARMED":  {"blink_ms": None,              "led": 0, "buzzer": 0},
+    "ARMING":    {"blink_ms": LED_BLINK_SLOW_MS, "led": 0, "buzzer": 0},
+    "ARMED":     {"blink_ms": None,              "led": 1, "buzzer": 0},
+    "TRIGGERED": {"blink_ms": LED_BLINK_FAST_MS, "led": 0, "buzzer": 1},
 }
 
 _blink_state = {"on": False, "last_toggle_ms": 0}
@@ -104,22 +111,46 @@ def drive_outputs(state, now):
 # ---------------------------------------------------------------------------
 # Cada handler recebe o contexto (now, btn_edge, pir_value) e retorna o
 # proximo estado. Despachado por dicionario para evitar if/elif crescente.
+#
+# state_entered_ms registra quando o estado atual foi ativado, permitindo
+# temporizacoes nao-bloqueantes (ex.: timeout de ARMING).
+
+_fsm_ctx = {"state_entered_ms": 0}
+
 
 def handle_disarmed(now, btn_edge, pir_value):
     if btn_edge:
-        return "ARMED"
+        return "ARMING"
     return "DISARMED"
+
+
+def handle_arming(now, btn_edge, pir_value):
+    if btn_edge:
+        return "DISARMED"
+    if time.ticks_diff(now, _fsm_ctx["state_entered_ms"]) >= ARMING_DELAY_MS:
+        return "ARMED"
+    return "ARMING"
 
 
 def handle_armed(now, btn_edge, pir_value):
     if btn_edge:
         return "DISARMED"
+    if pir_value:
+        return "TRIGGERED"
     return "ARMED"
 
 
+def handle_triggered(now, btn_edge, pir_value):
+    if btn_edge:
+        return "DISARMED"
+    return "TRIGGERED"
+
+
 HANDLERS = {
-    "DISARMED": handle_disarmed,
-    "ARMED": handle_armed,
+    "DISARMED":  handle_disarmed,
+    "ARMING":    handle_arming,
+    "ARMED":     handle_armed,
+    "TRIGGERED": handle_triggered,
 }
 
 
@@ -130,6 +161,7 @@ HANDLERS = {
 def main():
     print("[BOOT] Alarme inicializado")
     state = "DISARMED"
+    _fsm_ctx["state_entered_ms"] = time.ticks_ms()
     print("[STATE] init ->", state)
 
     while True:
@@ -142,6 +174,7 @@ def main():
         if next_state != state:
             print("[STATE]", state, "->", next_state)
             state = next_state
+            _fsm_ctx["state_entered_ms"] = now
 
         drive_outputs(state, now)
 
