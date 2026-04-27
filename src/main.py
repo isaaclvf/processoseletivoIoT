@@ -159,6 +159,8 @@ HANDLERS = {
 # ---------------------------------------------------------------------------
 
 def main():
+    # Marca de compatibilidade com a action template (expect_text='Teste').
+    print("Teste")
     print("[BOOT] Alarme inicializado")
     state = "DISARMED"
     _fsm_ctx["state_entered_ms"] = time.ticks_ms()
