@@ -31,4 +31,13 @@ jobs:
       with:
         token: ${{ secrets.WOKWI_CLI_TOKEN }}
         path: /
-        expect_text: 'Teste'
+        timeout: 15000
+        expect_text: '[BOOT] Alarme inicializado'
+        serial_log_file: 'wokwi-serial.log'
+
+    - name: Upload serial log
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: wokwi-serial-log
+        path: wokwi-serial.log
